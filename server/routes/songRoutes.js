@@ -7,43 +7,34 @@ import {
 } from "../services/youtube.service.js";
 import { buildSongIdentity } from "../services/songIdentity.service.js";
 import { extractAndUploadAudio } from "../services/audio.service.js";
-import { createOrGetSong } from "../services/song.service.js";
+import {
+  claimAudioDownload,
+  createOrGetSong,
+} from "../services/song.service.js";
 
 const router = express.Router();
 
 const startAudioJob = (songId, youtubeUrl) => {
   setImmediate(async () => {
+    let song;
     try {
-      const song = await Song.findById(songId);
-      if (!song || song.audio?.url || song.audio?.status === "ready") return;
-
-      await Song.updateOne(
-        { _id: songId },
-        { $set: { "audio.status": "processing", "audio.error": "" } },
-      );
+      song = await claimAudioDownload(songId);
+      if (!song) return;
 
       const audioUrl = await extractAndUploadAudio(youtubeUrl);
-
-      await Song.updateOne(
-        { _id: songId },
-        {
-          $set: {
-            "audio.status": "ready",
-            "audio.url": audioUrl,
-            "audio.error": "",
-          },
-        },
-      );
+      song.audio.status = "ready";
+      song.audio.url = audioUrl;
+      song.audio.error = "";
+      await song.save();
     } catch (err) {
-      await Song.updateOne(
-        { _id: songId },
-        {
-          $set: {
-            "audio.status": "error",
-            "audio.error": err.message,
-          },
-        },
-      );
+      if (!song) {
+        console.error("Failed to claim audio download:", err);
+        return;
+      }
+
+      song.audio.status = "error";
+      song.audio.error = err.message;
+      await song.save();
     }
   });
 };
@@ -117,7 +108,7 @@ router.post("/", async (req, res) => {
       duration: identity.canonical.duration,
       canonical: identity.canonical,
       audio: {
-        status: "processing",
+        status: "pending",
         url: "",
         source: "youtube",
         sourceId,
@@ -135,9 +126,7 @@ router.post("/", async (req, res) => {
       await song.save();
     }
 
-    if (!song.audio?.url) {
-      startAudioJob(song._id, video.url);
-    }
+    startAudioJob(song._id, video.url);
 
     return res.json({ song, isExisting });
   } catch (err) {

@@ -42,3 +42,19 @@ export async function createOrGetSong(data, model = Song) {
     throw error;
   }
 }
+
+export async function claimAudioDownload(songId, model = Song) {
+  return model.findOneAndUpdate(
+    {
+      _id: songId,
+      "audio.status": { $in: ["error", "pending", null] },
+    },
+    {
+      $set: {
+        "audio.status": "downloading",
+        "audio.error": "",
+      },
+    },
+    { new: true },
+  );
+}

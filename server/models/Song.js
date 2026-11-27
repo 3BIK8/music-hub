@@ -17,8 +17,8 @@ const audioSchema = new mongoose.Schema(
   {
     status: {
       type: String,
-      enum: ["processing", "ready", "error"],
-      default: "processing",
+      enum: ["pending", "processing", "downloading", "ready", "error"],
+      default: "pending",
     },
     url: { type: String, trim: true, default: "" },
     source: { type: String, enum: ["youtube", "spotify"], default: "youtube" },

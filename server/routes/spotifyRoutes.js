@@ -3,7 +3,10 @@ import { searchTracks } from "../services/spotify.service.js";
 import { spotifyToYoutube } from "../services/converter.service.js";
 import { searchYoutubeVideoId } from "../services/youtube.service.js";
 import { buildSongIdentity } from "../services/songIdentity.service.js";
-import { createOrGetSong } from "../services/song.service.js";
+import {
+  claimAudioDownload,
+  createOrGetSong,
+} from "../services/song.service.js";
 
 const router = express.Router();
 
@@ -89,7 +92,7 @@ const createOrGetSpotifySong = async (track) => {
     duration: identity.canonical.duration,
     canonical: identity.canonical,
     audio: {
-      status: "processing",
+      status: "pending",
       url: "",
       source: "youtube",
       sourceId: videoId,
@@ -103,24 +106,26 @@ const createOrGetSpotifySong = async (track) => {
 
   if (isExisting) {
     await attachMissingSpotifyFields(song, spotifyProvider);
-    return { song, isExisting: true };
   }
+
+  const claimedSong = await claimAudioDownload(song._id);
+  if (!claimedSong) return { song, isExisting };
 
   try {
     const conversion = await spotifyToYoutube(videoId);
-    song.audio.status = conversion.audioUrl ? "ready" : "processing";
-    song.audio.url = conversion.audioUrl || "";
-    song.audio.source = "youtube";
-    song.audio.sourceId = videoId;
-    await song.save();
+    claimedSong.audio.status = conversion.audioUrl ? "ready" : "processing";
+    claimedSong.audio.url = conversion.audioUrl || "";
+    claimedSong.audio.source = "youtube";
+    claimedSong.audio.sourceId = videoId;
+    await claimedSong.save();
   } catch (error) {
-    song.audio.status = "error";
-    song.audio.error = error.message;
-    await song.save();
+    claimedSong.audio.status = "error";
+    claimedSong.audio.error = error.message;
+    await claimedSong.save();
     throw error;
   }
 
-  return { song, isExisting: false };
+  return { song: claimedSong, isExisting };
 };
 
 router.post("/", async (req, res) => {
