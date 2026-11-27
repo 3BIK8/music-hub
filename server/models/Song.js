@@ -30,26 +30,30 @@ const audioSchema = new mongoose.Schema(
 
 const songSchema = new mongoose.Schema(
   {
+    platform: {
+      type: String,
+      enum: ["youtube", "spotify"],
+      required: true,
+      trim: true,
+    },
+    sourceId: { type: String, required: true, trim: true },
+
     songId: {
       type: String,
       required: true,
       unique: true,
-      index: true,
       trim: true,
     },
 
     audioKey: {
       type: String,
       required: true,
-      unique: true,
-      index: true,
       trim: true,
     },
 
     normalizedKey: {
       type: String,
       required: true,
-      unique: true,
       index: true,
       trim: true,
     },
@@ -90,7 +94,6 @@ const songSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
-songSchema.index({ audioKey: 1 }, { unique: true });
-songSchema.index({ normalizedKey: 1 }, { unique: true });
+songSchema.index({ platform: 1, sourceId: 1 }, { unique: true });
 
 export default mongoose.model("Song", songSchema);
