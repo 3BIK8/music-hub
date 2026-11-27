@@ -7,17 +7,33 @@ export async function createOrGetSong(data, model = Song) {
   }
 
   const identity = { platform, sourceId };
-  const existing = await model.findOne(identity);
-  if (existing) return { song: existing, isExisting: true };
-
   const songId = `${platform}_${sourceId}`;
   try {
-    const song = await model.create({
-      ...data,
-      songId,
-      audioKey: songId,
-    });
-    return { song, isExisting: false };
+    const result = await model.findOneAndUpdate(
+      identity,
+      {
+        $setOnInsert: {
+          ...data,
+          songId,
+          audioKey: songId,
+        },
+      },
+      {
+        upsert: true,
+        new: true,
+        setDefaultsOnInsert: true,
+        includeResultMetadata: true,
+      },
+    );
+
+    if (!result.value) {
+      throw new Error("Song upsert returned no document");
+    }
+
+    return {
+      song: result.value,
+      isExisting: Boolean(result.lastErrorObject?.updatedExisting),
+    };
   } catch (error) {
     if (error?.code !== 11000) throw error;
 
