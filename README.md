@@ -35,6 +35,10 @@ cp client/.env.example client/.env
 
 Replace placeholder values with local credentials. `.env` files are ignored by Git. The server loads `server/.env` relative to `server/server.js`, so its configuration works regardless of the current directory.
 
+## Reset the songs collection
+
+After pulling this change, drop the test database's `songs` collection with `db.songs.drop()` and restart the server. MongoDB cannot change the options of existing unique indexes in place. Dropping the collection deletes all its songs.
+
 ## Environment variables
 
 | Variable | File | Purpose |
