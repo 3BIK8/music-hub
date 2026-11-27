@@ -1,8 +1,9 @@
 import express from "express";
-import Song from "../models/Song.js";
 import { searchTracks } from "../services/spotify.service.js";
 import { spotifyToYoutube } from "../services/converter.service.js";
+import { searchYoutubeVideoId } from "../services/youtube.service.js";
 import { buildSongIdentity } from "../services/songIdentity.service.js";
+import { createOrGetSong } from "../services/song.service.js";
 
 const router = express.Router();
 
@@ -11,6 +12,28 @@ const getTrackArtist = (t) =>
 
 const buildSpotifyTrackUrl = (t) =>
   t?.external_urls?.spotify || `https://open.spotify.com/track/${t.id}`;
+
+const attachMissingSpotifyFields = async (song, spotifyProvider) => {
+  let changed = false;
+  const existingProvider = song.providers?.spotify;
+
+  if (!existingProvider) {
+    song.set("providers.spotify", spotifyProvider);
+    changed = true;
+  } else {
+    for (const [field, value] of Object.entries(spotifyProvider)) {
+      const currentValue = existingProvider[field];
+      const isMissing =
+        currentValue == null || currentValue === "" || currentValue === 0;
+      if (isMissing && value != null && value !== "") {
+        existingProvider[field] = value;
+        changed = true;
+      }
+    }
+  }
+
+  if (changed) await song.save();
+};
 
 const createOrGetSpotifySong = async (track) => {
   if (!track?.id || !track?.name) {
@@ -24,6 +47,12 @@ const createOrGetSpotifySong = async (track) => {
 
   const artist = getTrackArtist(track);
   const durationSeconds = Math.floor((track.duration_ms || 0) / 1000);
+  const videoId = await searchYoutubeVideoId(
+    `${track.name} ${artist} audio`,
+  );
+  if (!videoId) throw new Error("No video found");
+
+  const youtubeUrl = `https://www.youtube.com/watch?v=${videoId}`;
 
   const identity = buildSongIdentity({
     title: track.name,
@@ -41,101 +70,57 @@ const createOrGetSpotifySong = async (track) => {
     duration: durationSeconds,
   };
 
-  const conversion = await spotifyToYoutube({
-    id: sourceId,
-    name: track.name,
+  const youtubeProvider = {
+    sourceId: videoId,
+    title: track.name,
     artist,
-    image: track.image,
-    duration_ms: track.duration_ms,
-  });
+    thumbnail: track.image || "",
+    url: youtubeUrl,
+    duration: durationSeconds,
+  };
 
-  const youtubeProvider = conversion.youtubeId
-    ? {
-        sourceId: conversion.youtubeId,
-        title: track.name,
-        artist,
-        thumbnail: conversion.thumbnail || "",
-        url: `https://www.youtube.com/watch?v=${conversion.youtubeId}`,
-        duration: durationSeconds,
-      }
-    : null;
-
-  const upsertDoc = {
-    songId: identity.normalizedKey,
-    platform: "spotify",
-    sourceId,
-    audioKey: identity.normalizedKey,
+  const { song, isExisting } = await createOrGetSong({
+    platform: "youtube",
+    sourceId: videoId,
     normalizedKey: identity.normalizedKey,
     title: identity.canonical.title,
-    url: buildSpotifyTrackUrl(track),
-    thumbnail: track.image || conversion.thumbnail || "",
+    url: youtubeUrl,
+    thumbnail: track.image || "",
     duration: identity.canonical.duration,
     canonical: identity.canonical,
     audio: {
-      status: conversion.audioUrl ? "ready" : "processing",
-      url: conversion.audioUrl || "",
+      status: "processing",
+      url: "",
       source: "youtube",
-      sourceId: conversion.youtubeId || "",
+      sourceId: videoId,
     },
     providers: {
-      spotify: spotifyProvider,
       youtube: youtubeProvider,
+      spotify: spotifyProvider,
     },
     preferredProvider: "spotify",
-  };
+  });
 
-  const result = await Song.collection.findOneAndUpdate(
-    { normalizedKey: identity.normalizedKey },
-    { $setOnInsert: upsertDoc },
-    { upsert: true, returnDocument: "after" },
-  );
-
-  const created = !!(result.lastErrorObject && result.lastErrorObject.upserted);
-  const song = await Song.findById(result.value._id);
-
-  let changed = false;
-  if (!song.providers || !song.providers.spotify) {
-    song.providers = {
-      ...song.providers,
-      spotify: spotifyProvider,
-    };
-    changed = true;
+  if (isExisting) {
+    await attachMissingSpotifyFields(song, spotifyProvider);
+    return { song, isExisting: true };
   }
 
-  if (youtubeProvider && (!song.providers || !song.providers.youtube)) {
-    song.providers = {
-      ...song.providers,
-      youtube: youtubeProvider,
-    };
-    changed = true;
-  }
-
-  if (!song.preferredProvider) {
-    song.preferredProvider = "spotify";
-    changed = true;
-  }
-
-  const canonical = {
-    title: identity.canonical.title || song.canonical?.title,
-    artist: identity.canonical.artist || song.canonical?.artist,
-    duration: identity.canonical.duration || song.canonical?.duration,
-  };
-
-  if (
-    !song.canonical ||
-    song.canonical.title !== canonical.title ||
-    song.canonical.artist !== canonical.artist ||
-    song.canonical.duration !== canonical.duration
-  ) {
-    song.canonical = canonical;
-    changed = true;
-  }
-
-  if (changed) {
+  try {
+    const conversion = await spotifyToYoutube(videoId);
+    song.audio.status = conversion.audioUrl ? "ready" : "processing";
+    song.audio.url = conversion.audioUrl || "";
+    song.audio.source = "youtube";
+    song.audio.sourceId = videoId;
     await song.save();
+  } catch (error) {
+    song.audio.status = "error";
+    song.audio.error = error.message;
+    await song.save();
+    throw error;
   }
 
-  return { song, isExisting: !created };
+  return { song, isExisting: false };
 };
 
 router.post("/", async (req, res) => {

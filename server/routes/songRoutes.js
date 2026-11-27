@@ -7,6 +7,7 @@ import {
 } from "../services/youtube.service.js";
 import { buildSongIdentity } from "../services/songIdentity.service.js";
 import { extractAndUploadAudio } from "../services/audio.service.js";
+import { createOrGetSong } from "../services/song.service.js";
 
 const router = express.Router();
 
@@ -81,6 +82,12 @@ router.post("/", async (req, res) => {
     }
 
     const sourceId = video.videoId || getYoutubeId(url);
+    if (!sourceId) {
+      return res
+        .status(400)
+        .json({ error: "Could not determine YouTube video ID" });
+    }
+
     const durationSeconds = parseYoutubeDuration(video.duration);
 
     const identity = buildSongIdentity({
@@ -100,11 +107,9 @@ router.post("/", async (req, res) => {
       channel: video.channelTitle,
     };
 
-    const upsertDoc = {
-      songId: identity.normalizedKey,
+    const result = await createOrGetSong({
       platform: "youtube",
       sourceId,
-      audioKey: identity.normalizedKey,
       normalizedKey: identity.normalizedKey,
       title: identity.canonical.title,
       url: video.url,
@@ -122,44 +127,19 @@ router.post("/", async (req, res) => {
         spotify: null,
       },
       preferredProvider: "youtube",
-    };
+    });
+    const { song, isExisting } = result;
 
-    const result = await Song.collection.findOneAndUpdate(
-      { normalizedKey: identity.normalizedKey },
-      { $setOnInsert: upsertDoc },
-      { upsert: true, returnDocument: "after" },
-    );
-
-    const created = !!(
-      result.lastErrorObject && result.lastErrorObject.upserted
-    );
-    const song = await Song.findById(result.value._id);
-
-    // If the document pre-existed, ensure youtube provider is attached
-    if (!created) {
-      if (!song.providers?.youtube?.sourceId) {
-        song.providers = {
-          ...song.providers,
-          youtube: youtubeProvider,
-        };
-        if (!song.preferredProvider) {
-          song.preferredProvider = "youtube";
-        }
-        song.canonical = {
-          title: identity.canonical.title || song.canonical?.title,
-          artist: identity.canonical.artist || song.canonical?.artist,
-          duration: identity.canonical.duration || song.canonical?.duration,
-        };
-        await song.save();
-      }
+    if (isExisting && !song.providers?.youtube?.sourceId) {
+      song.set("providers.youtube", youtubeProvider);
+      await song.save();
     }
 
-    // Start audio job if newly created or audio URL is missing
-    if (created || !song.audio?.url) {
+    if (!song.audio?.url) {
       startAudioJob(song._id, video.url);
     }
 
-    return res.json({ song, isExisting: !created });
+    return res.json({ song, isExisting });
   } catch (err) {
     console.error(err);
     return res.status(500).json({ error: err.message });
