@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import Song from "../models/Song.js";
-import { createOrGetSong } from "../services/song.service.js";
+import {
+  claimAudioDownload,
+  createOrGetSong,
+} from "../services/song.service.js";
 
 const createFakeModel = () => {
   const songs = new Map();
@@ -47,6 +50,52 @@ const createFakeModel = () => {
     songs,
     getFindCount: () => findCount,
     getUpsertCount: () => upsertCount,
+    getLastUpdate: () => lastUpdate,
+    getLastOptions: () => lastOptions,
+  };
+};
+
+const createFakeAudioModel = (status) => {
+  const song = {
+    _id: "song-123",
+    audio: {
+      ...(status === undefined ? {} : { status }),
+      error: "previous failure",
+    },
+  };
+  let lastFilter;
+  let lastUpdate;
+  let lastOptions;
+
+  const model = {
+    findOneAndUpdate(filter, update, options) {
+      lastFilter = filter;
+      lastUpdate = update;
+      lastOptions = options;
+
+      const currentStatus = song.audio.status;
+      const allowedStatuses = filter["audio.status"].$in;
+      const matches = allowedStatuses.some(
+        (allowedStatus) =>
+          allowedStatus === currentStatus ||
+          (allowedStatus === null &&
+            (currentStatus === null || currentStatus === undefined)),
+      );
+      if (!matches) return Promise.resolve(null);
+
+      song.audio.status = update.$set["audio.status"];
+      song.audio.error = update.$set["audio.error"];
+      return Promise.resolve({
+        ...song,
+        audio: { ...song.audio },
+      });
+    },
+  };
+
+  return {
+    model,
+    song,
+    getLastFilter: () => lastFilter,
     getLastUpdate: () => lastUpdate,
     getLastOptions: () => lastOptions,
   };
@@ -98,4 +147,58 @@ test("Song schema supplies timestamps, audio status, and provider paths", () => 
   assert.ok(Song.schema.path("audio.status"));
   assert.ok(Song.schema.path("providers.youtube"));
   assert.ok(Song.schema.path("providers.spotify"));
+  assert.equal(
+    Song.schema.path("audio").schema.path("status").defaultValue,
+    "pending",
+  );
+});
+
+test("claimAudioDownload retries a song whose audio status is error", async () => {
+  const fake = createFakeAudioModel("error");
+
+  const claimed = await claimAudioDownload(fake.song._id, fake.model);
+
+  assert.equal(claimed.audio.status, "downloading");
+  assert.equal(claimed.audio.error, "");
+  assert.deepEqual(fake.getLastFilter(), {
+    _id: "song-123",
+    "audio.status": { $in: ["error", "pending", null] },
+  });
+  assert.deepEqual(fake.getLastUpdate(), {
+    $set: { "audio.status": "downloading", "audio.error": "" },
+  });
+  assert.deepEqual(fake.getLastOptions(), { new: true });
+});
+
+test("claimAudioDownload retries a song with a missing audio status", async () => {
+  const fake = createFakeAudioModel(undefined);
+
+  const claimed = await claimAudioDownload(fake.song._id, fake.model);
+
+  assert.equal(claimed.audio.status, "downloading");
+});
+
+test("claimAudioDownload does not retry downloading or ready songs", async () => {
+  for (const status of ["downloading", "ready"]) {
+    const fake = createFakeAudioModel(status);
+
+    assert.equal(await claimAudioDownload(fake.song._id, fake.model), null);
+    assert.equal(fake.song.audio.status, status);
+  }
+});
+
+test("only one concurrent retry can start a download", async () => {
+  const fake = createFakeAudioModel("error");
+  let downloadCount = 0;
+  const retry = async () => {
+    const claimed = await claimAudioDownload(fake.song._id, fake.model);
+    if (!claimed) return false;
+    downloadCount += 1;
+    return true;
+  };
+
+  const results = await Promise.all([retry(), retry()]);
+
+  assert.equal(results.filter(Boolean).length, 1);
+  assert.equal(downloadCount, 1);
 });
