@@ -1,52 +1,43 @@
-// /server/utils/normalizeYoutubeTitle.js
-
 const BRACKET_CONTENT = /\([^)]*\)|\[[^\]]*\]|\{[^}]*\}/g;
-const JUNK_WORDS =
-  /\b(official|video|audio|lyrics|hd|4k|remastered|clip|music video|live|version)\b/gi;
-const FEAT = /\b(feat\.?|ft\.?)\b/gi;
-const DASH_SPLIT = /[-–—]/;
+const YOUTUBE_JUNK_WORDS =
+  /\b(official|video|audio|lyrics|lyric|hd|4k|remastered|clip|feat|ft)\b\.?/gi;
+const DASH_SPLIT = /\s[-–—]\s/;
 
-export function normalizeYoutubeTitle(rawTitle = "") {
-  return String(rawTitle)
+export const normalizeText = (s = "") =>
+  String(s)
+    .normalize("NFC")
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+    .normalize("NFD")
+    .replace(/(\p{Script=Latin})\p{M}+/gu, "$1")
+    .normalize("NFC")
     .toLowerCase()
-    .replace(BRACKET_CONTENT, " ")
-    .replace(JUNK_WORDS, " ")
-    .replace(FEAT, " ")
-    .replace(/[^a-z0-9\s-]/g, " ")
+    .replace(/[^\p{L}\p{M}\p{N}\s]/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
+
+const removeYoutubeMetadata = (title = "") =>
+  String(title)
+    .replace(BRACKET_CONTENT, " ")
+    .replace(YOUTUBE_JUNK_WORDS, " ");
+
+export function normalizeYoutubeTitle(rawTitle = "") {
+  return normalizeText(removeYoutubeMetadata(rawTitle));
 }
 
 export function extractArtistAndTitle(title = "") {
-  const parts = title.split(DASH_SPLIT).map((p) => p.trim());
+  const cleanedTitle = removeYoutubeMetadata(title);
+  const parts = cleanedTitle.split(DASH_SPLIT).map(normalizeText);
 
   if (parts.length >= 2) {
     return {
       artist: parts[0],
-      title: parts.slice(1).join(" "),
+      title: parts.slice(1).join(" ").trim(),
     };
   }
 
   return {
     artist: "",
-    title,
+    title: normalizeText(cleanedTitle),
   };
-}
-
-export function buildDurationBucket(duration) {
-  let seconds = 0;
-
-  if (typeof duration === "number") {
-    seconds = duration > 1000 ? duration / 1000 : duration;
-  }
-
-  if (typeof duration === "string") {
-    const match = /PT(?:(\d+)M)?(?:(\d+)S)?/.exec(duration) || [];
-    const m = parseInt(match[1] || "0", 10);
-    const s = parseInt(match[2] || "0", 10);
-    seconds = m * 60 + s;
-  }
-
-  seconds = Math.round(seconds);
-  return Math.round(seconds / 2);
 }

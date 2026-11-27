@@ -1,35 +1,8 @@
 import {
+  normalizeText,
   normalizeYoutubeTitle,
   extractArtistAndTitle,
-  buildDurationBucket,
 } from "../utils/normalizeYoutubeTitle.js";
-
-const STOP_WORDS = [
-  "official",
-  "video",
-  "lyrics",
-  "lyric",
-  "audio",
-  "hd",
-  "4k",
-  "remastered",
-  "version",
-  "clip",
-  "music",
-  "prod",
-  "feat",
-  "ft",
-];
-
-const clean = (text = "") => {
-  return normalizeYoutubeTitle(text)
-    .toLowerCase()
-    .split(" ")
-    .filter((w) => w && !STOP_WORDS.includes(w))
-    .join(" ")
-    .replace(/\s+/g, " ")
-    .trim();
-};
 
 const parseDurationSeconds = (duration) => {
   if (typeof duration === "number") {
@@ -47,8 +20,6 @@ const parseDurationSeconds = (duration) => {
   return 0;
 };
 
-const normalizeText = (text = "") => clean(text);
-
 export function buildSongIdentity({
   title,
   artist = "",
@@ -62,12 +33,14 @@ export function buildSongIdentity({
   let canonicalTitle = normalizeText(rawTitle);
 
   if (source === "youtube") {
-    const parsed = extractArtistAndTitle(normalizeYoutubeTitle(rawTitle));
+    const parsed = extractArtistAndTitle(rawTitle);
     canonicalArtist = normalizeText(parsed.artist || rawArtist);
-    canonicalTitle = normalizeText(parsed.title || rawTitle);
+    canonicalTitle = normalizeText(
+      parsed.title || normalizeYoutubeTitle(rawTitle),
+    );
   }
 
-  if (!canonicalTitle && rawTitle) {
+  if (source !== "youtube" && !canonicalTitle && rawTitle) {
     canonicalTitle = normalizeText(rawTitle);
   }
   if (!canonicalArtist && rawArtist) {
@@ -75,7 +48,6 @@ export function buildSongIdentity({
   }
 
   const durationSeconds = parseDurationSeconds(duration);
-  const durationBucket = buildDurationBucket(durationSeconds);
 
   const normalizedText = [canonicalArtist, canonicalTitle]
     .filter(Boolean)
@@ -83,8 +55,7 @@ export function buildSongIdentity({
     .trim();
 
   return {
-    normalizedKey: `${normalizedText}_${durationBucket}`,
-    durationBucket,
+    normalizedKey: normalizedText,
     normalizedText,
     canonical: {
       title: canonicalTitle,
