@@ -19,9 +19,58 @@ test("classifies yt-dlp failures in priority order", async (t) => {
     },
     {
       name: "unavailable video",
-      input: { stderr: "This video has been removed" },
+      input: { stderr: "ERROR: [youtube] x: Video unavailable" },
       code: "UNAVAILABLE",
       retryable: false,
+    },
+    {
+      name: "private video",
+      input: { stderr: "Private video" },
+      code: "UNAVAILABLE",
+      retryable: false,
+    },
+    {
+      name: "removed by uploader",
+      input: { stderr: "This video has been removed by the uploader" },
+      code: "UNAVAILABLE",
+      retryable: false,
+    },
+    {
+      name: "requested format unavailable",
+      input: {
+        stderr:
+          "ERROR: [youtube] x: Requested format is not available, use --list-formats",
+      },
+      code: "EXTRACTION_FAILED",
+      retryable: true,
+      hint: "run `yt-dlp -U`; if it persists install a JS runtime such as Deno (winget install DenoLand.Deno)",
+    },
+    {
+      name: "warning says unavailable but error is 403",
+      input: {
+        stderr:
+          "WARNING: [youtube] x: The following content is not available on this app\nERROR: unable to download video data: HTTP Error 403: Forbidden",
+      },
+      code: "EXTRACTION_FAILED",
+      retryable: true,
+      hint: "run `yt-dlp -U`; if it persists install a JS runtime such as Deno (winget install DenoLand.Deno)",
+    },
+    {
+      name: "warning unavailable does not override rate limit",
+      input: {
+        stderr:
+          "WARNING: This is not available right now\nERROR: HTTP Error 429: Too Many Requests",
+      },
+      code: "RATE_LIMITED",
+      retryable: true,
+    },
+    {
+      name: "warning-only unavailable text is ignored",
+      input: {
+        stderr: "WARNING: The content is not available on this app",
+      },
+      code: "UNKNOWN",
+      retryable: true,
     },
     {
       name: "age restricted",

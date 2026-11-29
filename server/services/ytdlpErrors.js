@@ -4,7 +4,12 @@ export function classifyYtDlpFailure({
   spawnError,
   timedOut,
 }) {
-  const output = String(stderr || "");
+  const lines = String(stderr || "").split(/\r?\n/);
+  const errorLines = lines.filter((line) => line.includes("ERROR:"));
+  const output = (errorLines.length
+    ? errorLines
+    : lines.filter((line) => !line.startsWith("WARNING:"))
+  ).join("\n");
   if (spawnError?.code === "ENOENT") {
     return {
       code: "YTDLP_NOT_FOUND",
@@ -16,7 +21,7 @@ export function classifyYtDlpFailure({
     return { code: "TIMEOUT", retryable: true, hint: "" };
   }
   if (
-    /Video unavailable|Private video|no longer available|not available|has been removed|account.*terminated/i.test(
+    /Video unavailable|Private video|This video is private|This video (?:is|has been) (?:no longer available|not available|removed|unavailable)|has been removed by|account.*terminated/i.test(
       output,
     )
   ) {
@@ -36,7 +41,7 @@ export function classifyYtDlpFailure({
     };
   }
   if (
-    /HTTP Error 403|unable to download video data|unable to extract|nsig|PO token|JS runtime/i.test(
+    /Requested format is not available|HTTP Error 403|unable to download video data|unable to extract|nsig|PO token|JS runtime/i.test(
       output,
     )
   ) {
