@@ -1,0 +1,90 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { classifyYtDlpFailure } from "../services/ytdlpErrors.js";
+
+test("classifies yt-dlp failures in priority order", async (t) => {
+  const cases = [
+    {
+      name: "missing executable",
+      input: { spawnError: { code: "ENOENT" } },
+      code: "YTDLP_NOT_FOUND",
+      retryable: false,
+      hint: "install yt-dlp and put it on PATH or set YTDLP_PATH",
+    },
+    {
+      name: "timeout",
+      input: { timedOut: true },
+      code: "TIMEOUT",
+      retryable: true,
+    },
+    {
+      name: "unavailable video",
+      input: { stderr: "This video has been removed" },
+      code: "UNAVAILABLE",
+      retryable: false,
+    },
+    {
+      name: "age restricted",
+      input: { stderr: "Sign in to confirm your age" },
+      code: "AGE_RESTRICTED",
+      retryable: false,
+    },
+    {
+      name: "rate limited",
+      input: { stderr: "HTTP Error 429: Too Many Requests" },
+      code: "RATE_LIMITED",
+      retryable: true,
+    },
+    {
+      name: "bot check",
+      input: { stderr: "Sign in to confirm you're not a bot" },
+      code: "BOT_CHECK",
+      retryable: true,
+      hint: "update yt-dlp and try again",
+    },
+    {
+      name: "403 extraction failure",
+      input: {
+        stderr:
+          "ERROR: unable to download video data: HTTP Error 403: Forbidden",
+      },
+      code: "EXTRACTION_FAILED",
+      retryable: true,
+      hint: "run `yt-dlp -U`; if it persists install a JS runtime such as Deno (winget install DenoLand.Deno)",
+    },
+    {
+      name: "network failure",
+      input: { stderr: "Connection reset by peer" },
+      code: "NETWORK",
+      retryable: true,
+    },
+    {
+      name: "unknown failure",
+      input: { exitCode: 1, stderr: "unexpected output" },
+      code: "UNKNOWN",
+      retryable: true,
+    },
+  ];
+
+  for (const entry of cases) {
+    await t.test(entry.name, () => {
+      const { name, input, ...expected } = entry;
+      assert.deepEqual(classifyYtDlpFailure(input), {
+        code: expected.code,
+        retryable: expected.retryable,
+        hint: expected.hint || "",
+      });
+    });
+  }
+});
+
+test("classifier uses the first matching failure rule", () => {
+  const result = classifyYtDlpFailure({
+    timedOut: true,
+    spawnError: { code: "ENOENT" },
+    stderr: "Video unavailable",
+  });
+
+  assert.equal(result.code, "YTDLP_NOT_FOUND");
+  assert.equal(result.retryable, false);
+});
