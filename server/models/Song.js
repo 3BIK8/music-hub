@@ -37,7 +37,6 @@ const audioSchema = new mongoose.Schema(
     publicId: { type: String, trim: true, default: "" },
     format: { type: String, trim: true, default: "" },
     bytes: { type: Number, min: 0, default: 0 },
-    claimedAt: { type: Date, default: null },
   },
   { _id: false },
 );
