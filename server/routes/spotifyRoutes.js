@@ -113,8 +113,12 @@ const createOrGetSpotifySong = async (track) => {
 
   try {
     const conversion = await spotifyToYoutube(videoId);
-    claimedSong.audio.status = conversion.audioUrl ? "ready" : "processing";
-    claimedSong.audio.url = conversion.audioUrl || "";
+    if (!conversion.audioUrl) {
+      throw new Error("No audio URL returned");
+    }
+
+    claimedSong.audio.status = "ready";
+    claimedSong.audio.url = conversion.audioUrl;
     claimedSong.audio.source = "youtube";
     claimedSong.audio.sourceId = videoId;
     await claimedSong.save();
