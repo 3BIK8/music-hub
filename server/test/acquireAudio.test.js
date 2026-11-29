@@ -104,11 +104,15 @@ function createFakeSpawn({ exitCode = 0, lines = [], stderr = "" } = {}) {
 const createLogger = () => ({
   entries: [],
   errors: [],
+  warnings: [],
   log(message) {
     this.entries.push(message);
   },
   error(message) {
     this.errors.push(message);
+  },
+  warn(message) {
+    this.warnings.push(message);
   },
 });
 
@@ -268,6 +272,43 @@ test("acquireAudio downloads, uploads, stores asset metadata, and deletes its te
   ]);
   assert.equal(fakeSpawn.getInvocation().args.at(-2), "--");
   assert.equal(SongModel.progressWrites.length, 1);
+});
+
+test("a progress-write error warns but does not stop a healthy download", async () => {
+  const { song } = createFakeSong();
+  const SongModel = createFakeSongModel(song);
+  SongModel.updateOne = async () => {
+    throw new Error("progress database write failed");
+  };
+  const fakeSpawn = createFakeSpawn({
+    lines: [
+      "[progress] 10 100 NA",
+      "[progress] 20 100 NA",
+      "[progress] 30 100 NA",
+    ],
+  });
+  const logger = createLogger();
+  let uploadCount = 0;
+
+  const result = await acquireAudio(createJob(), {
+    SongModel,
+    spawn: fakeSpawn.spawn,
+    fs: createFakeFs(),
+    tmpDir: "worker-temp",
+    uploader: {
+      async upload() {
+        uploadCount += 1;
+        return { secure_url: "https://cloudinary.example/audio" };
+      },
+      async destroy() {},
+    },
+    logger,
+  });
+
+  assert.equal(result.handled, false);
+  assert.equal(song.audio.status, "ready");
+  assert.equal(uploadCount, 1);
+  assert.equal(logger.warnings.length, 1);
 });
 
 test("acquireAudio classifies failures and records retry state on the song", async () => {

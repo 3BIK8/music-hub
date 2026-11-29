@@ -115,6 +115,7 @@ function runYtDlp({
   onChild,
   progressWriter,
   SongModel,
+  logger,
 }) {
   const url = `https://www.youtube.com/watch?v=${videoId}`;
   const args = [
@@ -141,14 +142,20 @@ function runYtDlp({
   let spawnError = null;
   let timedOut = false;
   let progressError = null;
+  let progressWarningLogged = false;
   let lineQueue = Promise.resolve();
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
   lines.on("line", (line) => {
     lineQueue = lineQueue
       .then(() => progressWriter.accept(line))
       .catch((error) => {
-        progressError = error;
-        child.kill();
+        if (error instanceof SongMissingError) {
+          progressError = error;
+          child.kill();
+        } else if (!progressWarningLogged) {
+          progressWarningLogged = true;
+          logger.warn("Failed to update audio download progress:", error);
+        }
       });
   });
   child.stderr.on("data", (chunk) => {
@@ -367,6 +374,7 @@ export async function acquireAudio(job, dependencies = {}) {
       onChild,
       progressWriter,
       SongModel,
+      logger,
     });
     if (isShuttingDown()) return releaseForShutdown();
 
