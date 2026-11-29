@@ -204,7 +204,12 @@ export async function startWorker(options = {}) {
   async function runLoop() {
     while (!stopping) {
       try {
-        const job = await jobService.claimNextJob(workerId, leaseMs, Job);
+        const job = await jobService.claimNextJob(
+          workerId,
+          leaseMs,
+          Job,
+          Song,
+        );
         if (!job) {
           await sleep(2000);
           continue;

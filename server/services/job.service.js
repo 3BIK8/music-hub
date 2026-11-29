@@ -73,7 +73,12 @@ export async function enqueueAcquireAudio(song, models = {}) {
   return job;
 }
 
-export async function claimNextJob(workerId, leaseMs, model = Job) {
+export async function claimNextJob(
+  workerId,
+  leaseMs,
+  model = Job,
+  songModel = Song,
+) {
   const now = new Date();
   const job = await model.findOneAndUpdate(
     {
@@ -110,6 +115,20 @@ export async function claimNextJob(workerId, leaseMs, model = Job) {
           },
         },
         $unset: { activeKey: 1, leaseExpiresAt: 1 },
+      },
+    );
+    await songModel.updateOne(
+      {
+        _id: job.songId,
+        "audio.status": { $nin: ["ready", "error"] },
+      },
+      {
+        $set: {
+          "audio.status": "error",
+          "audio.error": "Worker lease expired too many times",
+          "audio.errorCode": "LEASE_EXPIRED",
+          "audio.progress": 0,
+        },
       },
     );
     return null;

@@ -222,15 +222,21 @@ test("claimNextJob accepts an expired running lease", async () => {
 test("claimNextJob fails a job that exceeds its maximum attempts", async () => {
   const job = {
     _id: "job-exhausted",
+    songId: "song-1",
     status: "running",
     attempts: 3,
     maxAttempts: 2,
     claimedBy: "worker-a",
   };
-  const model = createModels({ _id: "song-1", audio: {} }).JobModel;
+  const song = { _id: "song-1", audio: { status: "downloading" } };
+  const fake = createModels(song);
+  const model = fake.JobModel;
   model.nextJob = job;
 
-  assert.equal(await claimNextJob("worker-a", 30_000, model), null);
+  assert.equal(
+    await claimNextJob("worker-a", 30_000, model, fake.SongModel),
+    null,
+  );
   assert.equal(model.lastUpdate.$set.status, "failed");
   assert.equal(model.lastUpdate.$set.lastError.code, "LEASE_EXPIRED");
   assert.ok(model.lastUpdate.$set.finishedAt instanceof Date);
@@ -238,6 +244,9 @@ test("claimNextJob fails a job that exceeds its maximum attempts", async () => {
     activeKey: 1,
     leaseExpiresAt: 1,
   });
+  assert.equal(song.audio.status, "error");
+  assert.equal(song.audio.errorCode, "LEASE_EXPIRED");
+  assert.equal(song.audio.progress, 0);
 });
 
 test("heartbeat extends a lease only for its owner", async () => {
