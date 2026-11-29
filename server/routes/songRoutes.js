@@ -34,7 +34,14 @@ const startAudioJob = (songId, youtubeUrl) => {
 
       song.audio.status = "error";
       song.audio.error = err.message;
-      await song.save();
+      try {
+        await song.save();
+      } catch (saveError) {
+        console.error(
+          `Failed to mark song ${songId} audio as failed:`,
+          saveError,
+        );
+      }
     }
   });
 };
