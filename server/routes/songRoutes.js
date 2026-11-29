@@ -1,6 +1,5 @@
 import express from "express";
 import Song from "../models/Song.js";
-import Playlist from "../models/Playlist.js";
 import {
   fetchYoutubeVideo,
   getYoutubeId,
@@ -8,6 +7,7 @@ import {
 import { buildSongIdentity } from "../services/songIdentity.service.js";
 import { createOrGetSong } from "../services/song.service.js";
 import { enqueueAcquireAudio } from "../services/job.service.js";
+import { deleteSongFromLibrary } from "../services/songDeletion.service.js";
 
 const router = express.Router();
 
@@ -132,16 +132,10 @@ router.post("/:id/retry-audio", async (req, res) => {
 
 router.delete("/:id", async (req, res) => {
   try {
-    const deleted = await Song.findByIdAndDelete(req.params.id);
+    const deleted = await deleteSongFromLibrary(req.params.id);
     if (!deleted) {
       return res.status(404).json({ error: "Not found" });
     }
-
-    // TODO: Delete the Cloudinary object once its public ID is stored.
-    await Playlist.updateMany(
-      { songs: req.params.id },
-      { $pull: { songs: req.params.id } },
-    );
 
     return res.json({ msg: "deleted" });
   } catch (err) {
