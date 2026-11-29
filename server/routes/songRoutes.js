@@ -6,45 +6,10 @@ import {
   getYoutubeId,
 } from "../services/youtube.service.js";
 import { buildSongIdentity } from "../services/songIdentity.service.js";
-import { extractAndUploadAudio } from "../services/audio.service.js";
-import {
-  claimAudioDownload,
-  createOrGetSong,
-} from "../services/song.service.js";
+import { createOrGetSong } from "../services/song.service.js";
+import { enqueueAcquireAudio } from "../services/job.service.js";
 
 const router = express.Router();
-
-const startAudioJob = (songId, youtubeUrl) => {
-  setImmediate(async () => {
-    let song;
-    try {
-      song = await claimAudioDownload(songId);
-      if (!song) return;
-
-      const audioUrl = await extractAndUploadAudio(youtubeUrl);
-      song.audio.status = "ready";
-      song.audio.url = audioUrl;
-      song.audio.error = "";
-      await song.save();
-    } catch (err) {
-      if (!song) {
-        console.error("Failed to claim audio download:", err);
-        return;
-      }
-
-      song.audio.status = "error";
-      song.audio.error = err.message;
-      try {
-        await song.save();
-      } catch (saveError) {
-        console.error(
-          `Failed to mark song ${songId} audio as failed:`,
-          saveError,
-        );
-      }
-    }
-  });
-};
 
 const parseYoutubeDuration = (iso) => {
   if (!iso) return 0;
@@ -133,11 +98,34 @@ router.post("/", async (req, res) => {
       await song.save();
     }
 
-    startAudioJob(song._id, video.url);
+    await enqueueAcquireAudio(song);
 
     return res.json({ song, isExisting });
   } catch (err) {
     console.error(err);
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+router.post("/:id/retry-audio", async (req, res) => {
+  try {
+    const song = await Song.findById(req.params.id);
+    if (!song) return res.status(404).json({ error: "Song not found" });
+
+    if (
+      ["ready", "queued", "downloading", "uploading"].includes(
+        song.audio?.status,
+      )
+    ) {
+      return res.status(409).json({
+        error: `Audio cannot be retried while status is ${song.audio.status}`,
+      });
+    }
+
+    await enqueueAcquireAudio(song);
+    return res.json({ song });
+  } catch (err) {
+    console.error("Audio retry route error:", err);
     return res.status(500).json({ error: err.message });
   }
 });

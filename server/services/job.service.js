@@ -46,7 +46,7 @@ export async function enqueueAcquireAudio(song, models = {}) {
   }
 
   if (currentStatus !== "downloading" && currentStatus !== "uploading") {
-    await SongModel.updateOne(
+    const result = await SongModel.updateOne(
       {
         _id: song._id,
         "audio.status": {
@@ -62,6 +62,12 @@ export async function enqueueAcquireAudio(song, models = {}) {
         },
       },
     );
+    if (result?.matchedCount !== 0) {
+      song.audio.status = "queued";
+      song.audio.progress = 0;
+      song.audio.error = "";
+      song.audio.errorCode = "";
+    }
   }
 
   return job;

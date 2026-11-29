@@ -1,12 +1,9 @@
 import express from "express";
 import { searchTracks } from "../services/spotify.service.js";
-import { spotifyToYoutube } from "../services/converter.service.js";
 import { searchYoutubeVideoId } from "../services/youtube.service.js";
 import { buildSongIdentity } from "../services/songIdentity.service.js";
-import {
-  claimAudioDownload,
-  createOrGetSong,
-} from "../services/song.service.js";
+import { createOrGetSong } from "../services/song.service.js";
+import { enqueueAcquireAudio } from "../services/job.service.js";
 
 const router = express.Router();
 
@@ -108,28 +105,8 @@ const createOrGetSpotifySong = async (track) => {
     await attachMissingSpotifyFields(song, spotifyProvider);
   }
 
-  const claimedSong = await claimAudioDownload(song._id);
-  if (!claimedSong) return { song, isExisting };
-
-  try {
-    const conversion = await spotifyToYoutube(videoId);
-    if (!conversion.audioUrl) {
-      throw new Error("No audio URL returned");
-    }
-
-    claimedSong.audio.status = "ready";
-    claimedSong.audio.url = conversion.audioUrl;
-    claimedSong.audio.source = "youtube";
-    claimedSong.audio.sourceId = videoId;
-    await claimedSong.save();
-  } catch (error) {
-    claimedSong.audio.status = "error";
-    claimedSong.audio.error = error.message;
-    await claimedSong.save();
-    throw error;
-  }
-
-  return { song: claimedSong, isExisting };
+  await enqueueAcquireAudio(song);
+  return { song, isExisting };
 };
 
 router.post("/", async (req, res) => {
