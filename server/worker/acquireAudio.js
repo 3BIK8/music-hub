@@ -14,7 +14,10 @@ import {
   destroyAudioAsset,
   uploadAudioFile,
 } from "../services/audio.service.js";
-import { classifyYtDlpFailure } from "../services/ytdlpErrors.js";
+import {
+  classifyYtDlpFailure,
+  summarizeYtDlpError,
+} from "../services/ytdlpErrors.js";
 
 const STDERR_LIMIT_BYTES = 64 * 1024;
 const PROGRESS_LINE =
@@ -96,7 +99,7 @@ function createYtDlpError({ exitCode, stderr, spawnError, timedOut }) {
     ? "yt-dlp exceeded the download timeout"
     : spawnError
       ? `yt-dlp could not start: ${spawnError.message}`
-      : `yt-dlp exited with code ${exitCode}${stderr ? `: ${stderr.trim()}` : ""}`;
+      : `yt-dlp exited with code ${exitCode}`;
   const error = new Error(message);
   Object.assign(error, { exitCode, stderr, spawnError, timedOut });
   return error;
@@ -243,16 +246,16 @@ async function removeTemporaryFiles(videoId, filePath, tmpDir, fs, logger) {
   }
 }
 
-function logJob(logger, job, videoId, outcome, code, durationMs) {
-  logger.log(
-    JSON.stringify({
-      jobId: String(job._id),
-      videoId: videoId || "",
-      outcome,
-      code: code || "",
-      duration: durationMs,
-    }),
-  );
+function logJob(logger, job, videoId, outcome, code, durationMs, message) {
+  const entry = {
+    jobId: String(job._id),
+    videoId: videoId || "",
+    outcome,
+    code: code || "",
+    duration: durationMs,
+  };
+  if (message) entry.message = message;
+  logger.log(JSON.stringify(entry));
 }
 
 export async function acquireAudio(job, dependencies = {}) {
@@ -414,11 +417,20 @@ export async function acquireAudio(job, dependencies = {}) {
         spawnError: error.spawnError,
         timedOut: error.timedOut,
       });
-    const message = [error.message, classification.hint]
-      .filter(Boolean)
-      .join(" — ");
+    const stderr = error.stderr || "";
+    const summary = summarizeYtDlpError(stderr, classification);
+    const message = classification.hint
+      ? `${summary} — ${classification.hint}`
+      : summary;
     const willRetry =
       Boolean(classification.retryable) && job.attempts < job.maxAttempts;
+    const stderrTail =
+      stderr
+        .split(/\r?\n/)
+        .filter((line) => line.trim())
+        .slice(-20)
+        .join("\n") || "<no stderr output>";
+    logger.error(`yt-dlp stderr (last 20 lines):\n${stderrTail}`);
 
     if (song) {
       song.audio.status = willRetry ? "queued" : "error";
@@ -439,7 +451,7 @@ export async function acquireAudio(job, dependencies = {}) {
       job,
       {
         code: classification.code,
-        message,
+        message: summary,
         retryable: classification.retryable,
       },
       JobModel,
@@ -451,6 +463,7 @@ export async function acquireAudio(job, dependencies = {}) {
       willRetry ? "queued" : "failed",
       classification.code,
       clock.now() - startedAt,
+      summary,
     );
     return { handled: true, failed: true };
   } finally {

@@ -103,10 +103,13 @@ function createFakeSpawn({ exitCode = 0, lines = [], stderr = "" } = {}) {
 
 const createLogger = () => ({
   entries: [],
+  errors: [],
   log(message) {
     this.entries.push(message);
   },
-  error() {},
+  error(message) {
+    this.errors.push(message);
+  },
 });
 
 function createJob() {
@@ -270,10 +273,13 @@ test("acquireAudio downloads, uploads, stores asset metadata, and deletes its te
 test("acquireAudio classifies failures and records retry state on the song", async () => {
   const { song } = createFakeSong();
   const SongModel = createFakeSongModel(song);
+  const stderr = [
+    ...Array.from({ length: 24 }, (_, index) => `diagnostic ${index}`),
+    "ERROR: [youtube] abcdefghijk: unable to download video data: HTTP Error 403: Forbidden",
+  ].join("\n");
   const fakeSpawn = createFakeSpawn({
     exitCode: 1,
-    stderr:
-      "ERROR: unable to download video data: HTTP Error 403: Forbidden",
+    stderr,
   });
   const fs = createFakeFs([]);
   const logger = createLogger();
@@ -294,11 +300,21 @@ test("acquireAudio classifies failures and records retry state on the song", asy
   assert.equal(song.audio.status, "queued");
   assert.equal(song.audio.progress, 0);
   assert.equal(song.audio.errorCode, "EXTRACTION_FAILED");
+  assert.ok(song.audio.error.startsWith("unable to download video data: HTTP Error 403"));
   assert.match(song.audio.error, /install a JS runtime such as Deno/);
   assert.equal(failure.code, "EXTRACTION_FAILED");
   assert.equal(failure.retryable, true);
+  assert.equal(
+    failure.message,
+    "unable to download video data: HTTP Error 403: Forbidden",
+  );
   assert.equal(logger.entries.length, 1);
-  assert.equal(JSON.parse(logger.entries[0]).outcome, "queued");
+  const jobLog = JSON.parse(logger.entries[0]);
+  assert.equal(jobLog.outcome, "queued");
+  assert.equal(jobLog.message, failure.message);
+  assert.equal(logger.errors.length, 1);
+  assert.ok(logger.errors[0].includes("diagnostic 5"));
+  assert.ok(!logger.errors[0].includes("diagnostic 4"));
 });
 
 test("acquireAudio marks a non-retryable failure as terminal on the song", async () => {

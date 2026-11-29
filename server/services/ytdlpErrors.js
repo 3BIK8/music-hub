@@ -64,3 +64,22 @@ export function classifyYtDlpFailure({
     hint: "",
   };
 }
+
+export function summarizeYtDlpError(stderr, classification) {
+  const lines = String(stderr || "").split(/\r?\n/);
+  const errorLine = [...lines].reverse().find((line) => line.includes("ERROR:"));
+  let summary;
+
+  if (errorLine) {
+    summary = errorLine.slice(errorLine.indexOf("ERROR:") + 6).trim();
+    summary = summary.replace(/^\[youtube\]\s+[^:]+:\s*/i, "");
+  } else {
+    summary = [...lines]
+      .reverse()
+      .find((line) => line.trim() && !line.startsWith("WARNING:"))
+      ?.trim();
+  }
+
+  return (summary || `yt-dlp failed (${classification?.code || "UNKNOWN"})`)
+    .slice(0, 300);
+}

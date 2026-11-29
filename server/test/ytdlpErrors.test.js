@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { classifyYtDlpFailure } from "../services/ytdlpErrors.js";
+import {
+  classifyYtDlpFailure,
+  summarizeYtDlpError,
+} from "../services/ytdlpErrors.js";
 
 test("classifies yt-dlp failures in priority order", async (t) => {
   const cases = [
@@ -136,4 +139,31 @@ test("classifier uses the first matching failure rule", () => {
 
   assert.equal(result.code, "YTDLP_NOT_FOUND");
   assert.equal(result.retryable, false);
+});
+
+test("summarizeYtDlpError prefers the last error line and strips its source prefix", () => {
+  const summary = summarizeYtDlpError(
+    "ERROR: earlier failure\nERROR: [youtube] video-id: final failure",
+    { code: "EXTRACTION_FAILED" },
+  );
+
+  assert.equal(summary, "final failure");
+});
+
+test("summarizeYtDlpError ignores warnings and falls back when stderr has no details", () => {
+  assert.equal(
+    summarizeYtDlpError("WARNING: only warning", { code: "UNKNOWN" }),
+    "yt-dlp failed (UNKNOWN)",
+  );
+  assert.equal(summarizeYtDlpError("", { code: "TIMEOUT" }), "yt-dlp failed (TIMEOUT)");
+});
+
+test("summarizeYtDlpError limits long error details to 300 characters", () => {
+  const summary = summarizeYtDlpError(
+    `ERROR: ${"x".repeat(400)}`,
+    { code: "UNKNOWN" },
+  );
+
+  assert.equal(summary.length, 300);
+  assert.equal(summary, "x".repeat(300));
 });
