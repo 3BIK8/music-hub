@@ -18,7 +18,7 @@ import { classifyYtDlpFailure } from "../services/ytdlpErrors.js";
 
 const STDERR_LIMIT_BYTES = 64 * 1024;
 const PROGRESS_LINE =
-  /^\[progress\]\s+(\d+)\s+(\d+|NA)\s+(\d+|NA)$/;
+  /^\[progress\]\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?|NA)\s+(\d+(?:\.\d+)?|NA)$/;
 const defaultClock = {
   now: () => Date.now(),
   setTimeout,
@@ -44,14 +44,16 @@ export function parseProgressLine(line) {
   if (!match) return null;
 
   const downloadedBytes = Number(match[1]);
-  const totalBytes =
+  const parsedTotal =
     match[2] !== "NA"
       ? Number(match[2])
       : match[3] !== "NA"
         ? Number(match[3])
         : null;
+  const totalBytes =
+    Number.isFinite(parsedTotal) && parsedTotal > 0 ? parsedTotal : null;
   const percent =
-    totalBytes && totalBytes > 0
+    totalBytes !== null && Number.isFinite(downloadedBytes)
       ? Math.max(
           0,
           Math.min(99, Math.floor((downloadedBytes / totalBytes) * 100)),

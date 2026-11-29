@@ -131,11 +131,30 @@ test("parseProgressLine handles byte totals, estimates, unknown totals, garbage,
     totalBytes: 100,
     percent: 25,
   });
+  assert.deepEqual(parseProgressLine("[progress] 123456 NA 5483221.25"), {
+    downloadedBytes: 123456,
+    totalBytes: 5483221.25,
+    percent: 2,
+  });
+  assert.deepEqual(parseProgressLine("[progress] 123.75 200 NA"), {
+    downloadedBytes: 123.75,
+    totalBytes: 200,
+    percent: 61,
+  });
   assert.deepEqual(parseProgressLine("[progress] 10 NA NA"), {
     downloadedBytes: 10,
     totalBytes: null,
     percent: null,
   });
+  assert.deepEqual(parseProgressLine("[progress] 10 0 NA"), {
+    downloadedBytes: 10,
+    totalBytes: null,
+    percent: null,
+  });
+  assert.equal(
+    parseProgressLine(`[progress] 10 ${"9".repeat(400)} NA`).totalBytes,
+    null,
+  );
   assert.equal(parseProgressLine("not progress"), null);
   assert.equal(parseProgressLine("[progress] 120 100 NA").percent, 99);
 });
