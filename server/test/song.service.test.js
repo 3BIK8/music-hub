@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import Song from "../models/Song.js";
 import {
+  DOWNLOAD_LEASE_MS,
   claimAudioDownload,
   createOrGetSong,
+  resetStaleDownloads,
 } from "../services/song.service.js";
 
 const createFakeModel = () => {
@@ -60,6 +62,7 @@ const createFakeAudioModel = (status) => {
     _id: "song-123",
     audio: {
       ...(status === undefined ? {} : { status }),
+      ...(status === "downloading" ? { claimedAt: new Date() } : {}),
       error: "previous failure",
     },
   };
@@ -74,17 +77,42 @@ const createFakeAudioModel = (status) => {
       lastOptions = options;
 
       const currentStatus = song.audio.status;
-      const allowedStatuses = filter["audio.status"].$in;
-      const matches = allowedStatuses.some(
-        (allowedStatus) =>
-          allowedStatus === currentStatus ||
-          (allowedStatus === null &&
-            (currentStatus === null || currentStatus === undefined)),
-      );
+      const matches = filter.$or.some((branch) => {
+        const allowedStatuses = branch["audio.status"]?.$in;
+        if (allowedStatuses) {
+          return allowedStatuses.some(
+            (allowedStatus) =>
+              allowedStatus === currentStatus ||
+              (allowedStatus === null &&
+                (currentStatus === null || currentStatus === undefined)),
+          );
+        }
+
+        if (branch["audio.status"] !== currentStatus) return false;
+        return branch.$or.some((condition) => {
+          const claimedAtCondition = condition["audio.claimedAt"];
+          if (!claimedAtCondition) return false;
+          if (claimedAtCondition.$exists === false) {
+            return song.audio.claimedAt === undefined;
+          }
+          if (claimedAtCondition === null) {
+            return (
+              song.audio.claimedAt === null ||
+              song.audio.claimedAt === undefined
+            );
+          }
+          return (
+            claimedAtCondition.$lte &&
+            song.audio.claimedAt instanceof Date &&
+            song.audio.claimedAt <= claimedAtCondition.$lte
+          );
+        });
+      });
       if (!matches) return Promise.resolve(null);
 
       song.audio.status = update.$set["audio.status"];
       song.audio.error = update.$set["audio.error"];
+      song.audio.claimedAt = update.$set["audio.claimedAt"];
       return Promise.resolve({
         ...song,
         audio: { ...song.audio },
@@ -99,6 +127,49 @@ const createFakeAudioModel = (status) => {
     getLastUpdate: () => lastUpdate,
     getLastOptions: () => lastOptions,
   };
+};
+
+const createFakeLeasedAudioModel = (claimedAt) => {
+  const song = {
+    _id: "song-123",
+    audio: { status: "downloading", claimedAt },
+  };
+  let filter;
+
+  const matchesFilter = (candidate) => {
+    return candidate.$or.some((branch) => {
+      if (branch["audio.status"] !== "downloading") return false;
+      return branch.$or.some((condition) => {
+        const lease = condition["audio.claimedAt"];
+        if (!lease) return false;
+        if (lease.$exists === false) return song.audio.claimedAt === undefined;
+        if (lease === null) {
+          return (
+            song.audio.claimedAt === null ||
+            song.audio.claimedAt === undefined
+          );
+        }
+        return (
+          lease.$lte &&
+          song.audio.claimedAt instanceof Date &&
+          song.audio.claimedAt <= lease.$lte
+        );
+      });
+    });
+  };
+
+  const model = {
+    findOneAndUpdate(candidate, update) {
+      filter = candidate;
+      if (!matchesFilter(candidate)) return Promise.resolve(null);
+      song.audio.status = update.$set["audio.status"];
+      song.audio.error = update.$set["audio.error"];
+      song.audio.claimedAt = update.$set["audio.claimedAt"];
+      return Promise.resolve({ ...song, audio: { ...song.audio } });
+    },
+  };
+
+  return { model, song, getFilter: () => filter };
 };
 
 test("concurrent creates return one new song and recover the duplicate-key race", async () => {
@@ -160,13 +231,18 @@ test("claimAudioDownload retries a song whose audio status is error", async () =
 
   assert.equal(claimed.audio.status, "downloading");
   assert.equal(claimed.audio.error, "");
-  assert.deepEqual(fake.getLastFilter(), {
-    _id: "song-123",
+  assert.equal(fake.getLastFilter()._id, "song-123");
+  assert.deepEqual(fake.getLastFilter().$or[0], {
     "audio.status": { $in: ["error", "pending", null] },
   });
   assert.deepEqual(fake.getLastUpdate(), {
-    $set: { "audio.status": "downloading", "audio.error": "" },
+    $set: {
+      "audio.status": "downloading",
+      "audio.error": "",
+      "audio.claimedAt": fake.getLastUpdate().$set["audio.claimedAt"],
+    },
   });
+  assert.ok(fake.getLastUpdate().$set["audio.claimedAt"] instanceof Date);
   assert.deepEqual(fake.getLastOptions(), { new: true });
 });
 
@@ -201,4 +277,61 @@ test("only one concurrent retry can start a download", async () => {
 
   assert.equal(results.filter(Boolean).length, 1);
   assert.equal(downloadCount, 1);
+});
+
+test("claimAudioDownload reclaims a downloading song after its lease expires", async () => {
+  const claimedAt = new Date(Date.now() - DOWNLOAD_LEASE_MS - 1000);
+  const fake = createFakeLeasedAudioModel(claimedAt);
+
+  const claimed = await claimAudioDownload(fake.song._id, fake.model);
+
+  assert.equal(claimed.audio.status, "downloading");
+  assert.ok(claimed.audio.claimedAt > claimedAt);
+  const staleLease = fake.getFilter().$or[1].$or[2]["audio.claimedAt"].$lte;
+  assert.ok(staleLease instanceof Date);
+  assert.equal(Date.now() - staleLease.getTime() >= DOWNLOAD_LEASE_MS - 100, true);
+});
+
+test("claimAudioDownload does not reclaim a downloading song with a fresh lease", async () => {
+  const fake = createFakeLeasedAudioModel(new Date());
+
+  assert.equal(await claimAudioDownload(fake.song._id, fake.model), null);
+});
+
+test("resetStaleDownloads updates only songs currently downloading", async () => {
+  const songs = [
+    { audio: { status: "downloading" } },
+    { audio: { status: "ready" } },
+    { audio: { status: "error" } },
+  ];
+  let filter;
+  let update;
+  const model = {
+    async updateMany(candidate, changes) {
+      filter = candidate;
+      update = changes;
+      const selected = songs.filter(
+        (song) => song.audio.status === candidate["audio.status"],
+      );
+      selected.forEach((song) => {
+        song.audio.status = changes.$set["audio.status"];
+        song.audio.error = changes.$set["audio.error"];
+      });
+      return { modifiedCount: selected.length };
+    },
+  };
+
+  const result = await resetStaleDownloads(model);
+
+  assert.deepEqual(filter, { "audio.status": "downloading" });
+  assert.deepEqual(update, {
+    $set: {
+      "audio.status": "error",
+      "audio.error": "Interrupted by server restart",
+    },
+  });
+  assert.equal(result.modifiedCount, 1);
+  assert.equal(songs[0].audio.status, "error");
+  assert.equal(songs[1].audio.status, "ready");
+  assert.equal(songs[2].audio.error, undefined);
 });

@@ -1,5 +1,7 @@
 import Song from "../models/Song.js";
 
+export const DOWNLOAD_LEASE_MS = 10 * 60 * 1000;
+
 export async function createOrGetSong(data, model = Song) {
   const { platform, sourceId } = data;
   if (!platform || !sourceId) {
@@ -44,17 +46,43 @@ export async function createOrGetSong(data, model = Song) {
 }
 
 export async function claimAudioDownload(songId, model = Song) {
+  const now = new Date();
+  const staleBefore = new Date(now.getTime() - DOWNLOAD_LEASE_MS);
+
   return model.findOneAndUpdate(
     {
       _id: songId,
-      "audio.status": { $in: ["error", "pending", null] },
+      $or: [
+        { "audio.status": { $in: ["error", "pending", null] } },
+        {
+          "audio.status": "downloading",
+          $or: [
+            { "audio.claimedAt": { $exists: false } },
+            { "audio.claimedAt": null },
+            { "audio.claimedAt": { $lte: staleBefore } },
+          ],
+        },
+      ],
     },
     {
       $set: {
         "audio.status": "downloading",
         "audio.error": "",
+        "audio.claimedAt": now,
       },
     },
     { new: true },
+  );
+}
+
+export async function resetStaleDownloads(model = Song) {
+  return model.updateMany(
+    { "audio.status": "downloading" },
+    {
+      $set: {
+        "audio.status": "error",
+        "audio.error": "Interrupted by server restart",
+      },
+    },
   );
 }

@@ -24,6 +24,7 @@ const audioSchema = new mongoose.Schema(
     source: { type: String, enum: ["youtube", "spotify"], default: "youtube" },
     sourceId: { type: String, trim: true, default: "" },
     error: { type: String, trim: true, default: "" },
+    claimedAt: { type: Date, default: null },
   },
   { _id: false },
 );

@@ -16,6 +16,7 @@ const [
   { default: fetchRoutes },
   { default: playlistRoutes },
   { default: spotifyRoutes },
+  { resetStaleDownloads },
 ] = await Promise.all([
   import("express"),
   import("mongoose"),
@@ -24,6 +25,7 @@ const [
   import("./routes/fetchRoutes.js"),
   import("./routes/playlistRoutes.js"),
   import("./routes/spotifyRoutes.js"),
+  import("./services/song.service.js"),
 ]);
 
 const app = express();
@@ -36,8 +38,13 @@ app.use("/api/playlists", playlistRoutes);
 app.use("/api/spotify", spotifyRoutes);
 mongoose
   .connect(process.env.MONGO_URI)
-  .then(() => console.log("MongoDB connected"))
-  .catch((err) => console.log(err));
+  .then(async () => {
+    const result = await resetStaleDownloads();
+    console.log(
+      `MongoDB connected; reset ${result.modifiedCount} stale downloads`,
+    );
+  })
+  .catch((err) => console.error("MongoDB startup failed:", err));
 app.get("/test", (req, res) => {
   res.json({ ok: true });
 });
