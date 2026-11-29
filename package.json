@@ -6,6 +6,8 @@
   "scripts": {
     "start": "node server/server.js",
     "dev": "nodemon server/server.js",
+    "worker": "node server/worker/index.js",
+    "worker:dev": "nodemon server/worker/index.js",
     "build": "npm --prefix client run build",
     "check": "node scripts/check-syntax.js",
     "test": "node --test"
