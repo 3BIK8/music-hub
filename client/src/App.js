@@ -25,6 +25,7 @@ function App() {
     deleteSong,
     cleanupInvalidSongs,
     patchSongs,
+    retryAudio,
   } = useSongs();
   useSongStatusPolling({
     songs,
@@ -49,6 +50,11 @@ function App() {
   const handleDeleteSong = async (song) => {
     const deleted = await deleteSong(song);
     if (deleted) removeSong(song);
+  };
+
+  const handleRetryAudio = async (song) => {
+    const patches = await retryAudio(song);
+    patchQueueSongs(patches);
   };
 
   const handleAddSongs = (songOrSongs) => {
@@ -111,13 +117,14 @@ function App() {
         setSearchTerm={setSearchTerm}
         onAddSongs={handleAddSongs}
         onDeleteSong={handleDeleteSong}
+        onRetry={handleRetryAudio}
         onCleanup={cleanupInvalidSongs}
         onAddToPlaylist={handleAddToPlaylist}
         onPlayNext={handlePlayNext}
       />
 
       <div className="sidebar-right">
-        <QueueView />
+        <QueueView onRetry={handleRetryAudio} />
       </div>
 
       <Player />

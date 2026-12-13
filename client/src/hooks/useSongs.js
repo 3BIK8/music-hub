@@ -30,6 +30,45 @@ export const useSongs = () => {
     setSongs((previousSongs) => applyStatusPatches(previousSongs, patches));
   }, []);
 
+  const retryAudio = async (song) => {
+    if (!song?._id) return [];
+
+    try {
+      await api.post(`/songs/${song._id}/retry-audio`);
+      const patches = [
+        {
+          _id: song._id,
+          audio: {
+            ...(song.audio || {}),
+            status: "queued",
+            progress: 0,
+            error: "",
+            errorCode: "",
+          },
+        },
+      ];
+      patchSongs(patches);
+      return patches;
+    } catch (err) {
+      if (err.response?.status === 409) {
+        try {
+          const response = await api.get("/songs/status", {
+            params: { ids: song._id },
+          });
+          const patches = Array.isArray(response.data) ? response.data : [];
+          patchSongs(patches);
+          return patches;
+        } catch (refreshError) {
+          console.error("Failed to refresh song audio status:", refreshError);
+          return [];
+        }
+      }
+
+      window.alert(err.response?.data?.error || "Retry failed");
+      return [];
+    }
+  };
+
   const fetchSongs = async () => {
     try {
       const res = await api.get("/songs");
@@ -107,5 +146,6 @@ export const useSongs = () => {
     deleteSong,
     cleanupInvalidSongs,
     patchSongs,
+    retryAudio,
   };
 };
