@@ -4,6 +4,7 @@ import { PlayerContext } from "../../context/PlayerContext";
 import Controls from "./Controls";
 import ProgressBar from "./ProgressBar";
 import Volume from "./Volume";
+import { getAudioView } from "../../utils/songStatus.mjs";
 
 import "./Player.css";
 
@@ -87,6 +88,14 @@ export default function Player() {
   const title =
     providerMeta.title || currentSong.canonical?.title || currentSong.title;
   const canPlayCurrentSong = Boolean(currentSong.audio?.url);
+  const audioView = getAudioView(currentSong);
+  const statusText = {
+    waiting: "Waiting…",
+    downloading: `Preparing… ${audioView.percent}%`,
+    saving: "Saving…",
+    error: "Download failed",
+    ready: "",
+  }[audioView.state];
 
   return (
     <div className="player-container">
@@ -94,7 +103,7 @@ export default function Player() {
 
       <div className="player-title">
         {title}
-        {!canPlayCurrentSong ? " (processing...)" : ""}
+        {statusText ? ` (${statusText})` : ""}
       </div>
 
       <div className="player-controls">
