@@ -10,6 +10,7 @@ import {
   dedupeSongs,
   getSongKey,
 } from "./queueUtils.mjs";
+import { applyStatusPatches } from "../utils/songStatus.mjs";
 
 export const PlayerContext = createContext();
 
@@ -31,6 +32,12 @@ export function PlayerProvider({ children }) {
 
       return dedupeSongs(rawNextQueue);
     });
+  }, []);
+
+  const patchQueueSongs = useCallback((patches) => {
+    setQueueState((previousQueue) =>
+      applyStatusPatches(previousQueue, patches),
+    );
   }, []);
 
   useEffect(() => {
@@ -233,6 +240,7 @@ export function PlayerProvider({ children }) {
       value={{
         queue,
         setQueue,
+        patchQueueSongs,
         currentIndex,
         setCurrentIndex,
         currentSong,

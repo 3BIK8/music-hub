@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import api from "../api/axios";
+import { applyStatusPatches } from "../utils/songStatus.mjs";
 
 const getSongKey = (song = {}) => {
   const key = String(
@@ -25,6 +26,9 @@ const dedupeBySongId = (songs = []) => {
 
 export const useSongs = () => {
   const [songs, setSongs] = useState([]);
+  const patchSongs = useCallback((patches) => {
+    setSongs((previousSongs) => applyStatusPatches(previousSongs, patches));
+  }, []);
 
   const fetchSongs = async () => {
     try {
@@ -102,5 +106,6 @@ export const useSongs = () => {
     addSongs,
     deleteSong,
     cleanupInvalidSongs,
+    patchSongs,
   };
 };

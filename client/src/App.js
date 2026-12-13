@@ -5,15 +5,33 @@ import MainContent from "./components/MainContent";
 import Sidebar from "./components/Sidebar";
 import { PlayerContext } from "./context/PlayerContext";
 import { useSongs } from "./hooks/useSongs";
+import useSongStatusPolling from "./hooks/useSongStatusPolling";
 import { usePlaylists } from "./hooks/usePlaylists";
 import api from "./api/axios";
 import { useSearch } from "./hooks/useSearch";
 import "./styles.css";
 
 function App() {
-  const { addSongOptimistic, removeSong } = useContext(PlayerContext);
+  const {
+    addSongOptimistic,
+    removeSong,
+    queue,
+    patchQueueSongs,
+  } = useContext(PlayerContext);
 
-  const { songs, addSongs, deleteSong, cleanupInvalidSongs } = useSongs();
+  const {
+    songs,
+    addSongs,
+    deleteSong,
+    cleanupInvalidSongs,
+    patchSongs,
+  } = useSongs();
+  useSongStatusPolling({
+    songs,
+    queue,
+    onLibraryPatches: patchSongs,
+    onQueuePatches: patchQueueSongs,
+  });
   const {
     playlists,
     selectedPlaylist,
