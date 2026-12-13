@@ -3,7 +3,7 @@ import api from "../../api/axios";
 import { convertSpotifyTrack } from "../../api/spotifyApi";
 import { PlayerContext } from "../../context/PlayerContext";
 
-export default function SpotifySearch() {
+export default function SpotifySearch({ onSongSaved }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
   const [isSearching, setIsSearching] = useState(false);
@@ -93,7 +93,8 @@ export default function SpotifySearch() {
 
       const isExisting = result?.isExisting ?? savedSong.isExisting;
 
-      if (songExists(savedSong) && savedSong.songId !== spotifySongId) {
+      const alreadyQueued = songExists(savedSong);
+      if (alreadyQueued && savedSong.songId !== spotifySongId) {
         removeSong(spotifySongId);
       } else {
         updateSong(spotifySongId, {
@@ -101,6 +102,7 @@ export default function SpotifySearch() {
           isExisting,
           processing: false,
         });
+        if (!alreadyQueued) onSongSaved?.(savedSong);
       }
 
       if (isExisting) showNotice("Already in library");

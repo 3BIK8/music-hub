@@ -108,6 +108,7 @@ function App() {
       <Sidebar
         selectedPlaylistId={selectedPlaylist?._id}
         onSelectPlaylist={selectPlaylist}
+        onSongSaved={addSongs}
       />
 
       <MainContent
