@@ -8,6 +8,7 @@ import { buildSongIdentity } from "../services/songIdentity.service.js";
 import { createOrGetSong } from "../services/song.service.js";
 import { enqueueAcquireAudio } from "../services/job.service.js";
 import { deleteSongFromLibrary } from "../services/songDeletion.service.js";
+import { getSongStatuses } from "../services/songStatus.service.js";
 
 const router = express.Router();
 
@@ -22,6 +23,15 @@ const parseYoutubeDuration = (iso) => {
 
   return h * 3600 + m * 60 + s;
 };
+
+router.get("/status", async (req, res) => {
+  try {
+    const statuses = await getSongStatuses(req.query.ids);
+    return res.json(statuses);
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
 
 router.get("/", async (req, res) => {
   try {
