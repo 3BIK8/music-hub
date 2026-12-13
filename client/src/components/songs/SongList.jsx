@@ -13,6 +13,7 @@ export default function SongList({
   onDelete,
   searchTerm = "",
   onAddToPlaylist,
+  onRetry,
 }) {
   const { addSongOptimistic } = useContext(PlayerContext);
 
@@ -30,6 +31,7 @@ export default function SongList({
                 onPlay={() => addSongOptimistic(song, { startPlaying: true })}
                 onAddToPlaylist={onAddToPlaylist}
                 onDelete={onDelete}
+                onRetry={onRetry}
                 onAddToQueue={() => addSongOptimistic(song)}
                 onPlayNow={() =>
                   addSongOptimistic(song, { startPlaying: true })

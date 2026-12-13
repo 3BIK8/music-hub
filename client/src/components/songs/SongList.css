@@ -294,3 +294,105 @@
   -webkit-user-select: none;
   -ms-user-select: none;
 }
+
+.songlist-status-shimmer,
+.songlist-status-progress {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 4px;
+  z-index: 2;
+}
+
+.songlist-status-shimmer {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.08) 0%,
+    rgba(255, 255, 255, 0.55) 50%,
+    rgba(255, 255, 255, 0.08) 100%
+  );
+  background-size: 200% 100%;
+  animation: song-status-shimmer 1.5s linear infinite;
+}
+
+.songlist-status-progress {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.songlist-status-progress span {
+  display: block;
+  height: 100%;
+  background: var(--burgundy);
+}
+
+.songlist-status-saving span {
+  animation: song-status-pulse 1.2s ease-in-out infinite;
+}
+
+.songlist-status-error-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(120, 0, 20, 0.38);
+  pointer-events: none;
+}
+
+.songlist-error-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.songlist-error-text {
+  min-width: 0;
+  overflow: hidden;
+  color: #ff9a9a;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.songlist-retry-btn {
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 6px;
+  padding: 4px 8px;
+  background: #8b0000;
+  color: #fff;
+  cursor: pointer;
+}
+
+.songlist-retry-btn:hover {
+  background: #a00000;
+}
+
+.songlist-card[aria-disabled="true"] {
+  cursor: default;
+}
+
+.songlist-card button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+@keyframes song-status-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+@keyframes song-status-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .songlist-status-shimmer,
+  .songlist-status-saving span {
+    animation: none;
+  }
+}

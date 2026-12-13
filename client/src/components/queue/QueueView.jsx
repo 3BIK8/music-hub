@@ -19,7 +19,7 @@ import { PlayerContext } from "../../context/PlayerContext";
 import SongItem from "../songs/SongItem";
 import "./QueueView.css";
 
-export default function QueueView() {
+export default function QueueView({ onRetry }) {
   const {
     queue,
     playSongBySongId,
@@ -122,6 +122,7 @@ export default function QueueView() {
                   dragOverlay={false}
                   isSearchResult={false}
                   onDelete={() => removeSong(id)}
+                  onRetry={onRetry}
                 />
               );
             })}

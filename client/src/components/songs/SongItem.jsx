@@ -1,6 +1,7 @@
 import React from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { getAudioView } from "../../utils/songStatus.mjs";
 
 export default function SongItem({
   song,
@@ -13,6 +14,7 @@ export default function SongItem({
   onPlayNow,
   dragOverlay = false,
   onDelete,
+  onRetry,
 }) {
   const dragId = String(
     song?.audioKey || song?.normalizedKey || song?._id || song?.songId || "",
@@ -37,7 +39,7 @@ export default function SongItem({
   const artist = providerMeta.artist || song.canonical?.artist || "";
   const thumbnail =
     providerMeta.thumbnail || providerMeta.image || song.thumbnail || "";
-  const processing = song.audio?.status !== "ready";
+  const audioView = getAudioView(song);
 
   const style = {
     transform: CSS.Transform.toString(transform),
@@ -59,9 +61,11 @@ export default function SongItem({
       style={style}
       className="songlist-card"
       draggable={isSearchResult}
+      aria-disabled={!audioView.canPlay}
       onDragStart={isSearchResult ? handleDragStart : undefined}
       onClick={() => {
         if (isDragging || justDragged) return;
+        if (!audioView.canPlay) return;
         onPlay?.();
       }}
     >
@@ -75,17 +79,58 @@ export default function SongItem({
           alt={title + " thumbnail"}
           className="songlist-img"
         />
-        {processing && (
-          <span className="songlist-processing">processing...</span>
+        {audioView.state === "waiting" && (
+          <>
+            <span className="songlist-processing">{audioView.label}</span>
+            <div className="songlist-status-shimmer" aria-hidden="true" />
+          </>
         )}
-        {song.isExisting && !processing && (
-          <span className="songlist-duplicate">Already in queue</span>
+        {["downloading", "saving"].includes(audioView.state) && (
+          <>
+            <div
+              className={`songlist-status-progress songlist-status-${audioView.state}`}
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={audioView.percent}
+              aria-label={audioView.label}
+            >
+              <span style={{ width: `${audioView.percent}%` }} />
+            </div>
+            <span className="songlist-processing">{audioView.label}</span>
+          </>
+        )}
+        {audioView.state === "error" && (
+          <div className="songlist-status-error-overlay" aria-hidden="true" />
+        )}
+        {song.isExisting && (
+          <span className="songlist-duplicate">Already in library</span>
         )}
       </div>
 
       <div className="songlist-card-footer">
         <div className="songlist-title">{title}</div>
         {artist && <div className="songlist-artist">{artist}</div>}
+        {audioView.state === "error" && (
+          <div className="songlist-error-row">
+            <span
+              className="songlist-error-text"
+              title={audioView.errorText}
+            >
+              {audioView.errorText}
+            </span>
+            <button
+              type="button"
+              className="songlist-retry-btn"
+              onClick={(event) => {
+                event.stopPropagation();
+                onRetry?.(song);
+              }}
+            >
+              Retry
+            </button>
+          </div>
+        )}
 
         <div className="songlist-actions-row">
           <button
@@ -113,8 +158,11 @@ export default function SongItem({
               <button
                 aria-label={`Play ${title} now`}
                 className="song-action-btn"
+                disabled={!audioView.canPlay}
+                aria-disabled={!audioView.canPlay}
                 onClick={(e) => {
                   e.stopPropagation();
+                  if (!audioView.canPlay) return;
                   onPlayNow?.(song);
                 }}
               >

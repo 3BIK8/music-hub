@@ -12,6 +12,7 @@ const MainContent = ({
   onCleanup,
   onAddToPlaylist,
   onPlayNext,
+  onRetry,
 }) => {
   return (
     <div className="main-grid">
@@ -36,6 +37,7 @@ const MainContent = ({
         onDelete={onDeleteSong}
         searchTerm={searchTerm}
         onAddToPlaylist={onAddToPlaylist}
+        onRetry={onRetry}
       />
     </div>
   );
