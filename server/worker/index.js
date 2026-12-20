@@ -1,4 +1,5 @@
 import os from "node:os";
+import dns from "node:dns/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawn as spawnProcess } from "node:child_process";
@@ -6,6 +7,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { mkdir, readdir, rm, stat } from "node:fs/promises";
 import dotenv from "dotenv";
 
+dns.setServers(["1.1.1.1"]); // same Atlas DNS workaround as server.js
 const serverDirectory = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
@@ -47,7 +49,11 @@ function getYtDlpVersion(binary, spawn) {
     child.once("close", (code) => {
       resolve({
         version: code === 0 ? output.trim() : "",
-        error: spawnError || (code === 0 ? null : new Error(`yt-dlp --version exited with ${code}`)),
+        error:
+          spawnError ||
+          (code === 0
+            ? null
+            : new Error(`yt-dlp --version exited with ${code}`)),
       });
     });
   });
@@ -60,7 +66,9 @@ function warnIfYtDlpIsOld(version, logger, now = Date.now()) {
   const versionDate = new Date(`${match[1]}T00:00:00.000Z`);
   const ageDays = (now - versionDate.getTime()) / (24 * 60 * 60 * 1000);
   if (Number.isFinite(ageDays) && ageDays > 90) {
-    logger.warn(`yt-dlp is ${Math.floor(ageDays)} days old; consider updating it.`);
+    logger.warn(
+      `yt-dlp is ${Math.floor(ageDays)} days old; consider updating it.`,
+    );
   }
 }
 
@@ -87,19 +95,21 @@ export async function startWorker(options = {}) {
     : path.join(os.tmpdir(), "music-hub-worker");
   const binary = env.YTDLP_PATH || "yt-dlp";
   const leaseMs = readPositiveNumber(env.WORKER_LEASE_MS, 5 * 60 * 1000);
-  const timeoutMs = readPositiveNumber(
-    env.DOWNLOAD_TIMEOUT_MS,
-    10 * 60 * 1000,
-  );
+  const timeoutMs = readPositiveNumber(env.DOWNLOAD_TIMEOUT_MS, 10 * 60 * 1000);
   const concurrency = getConcurrency(env.WORKER_CONCURRENCY);
-  const [{ default: mongoose }, { default: Job }, { default: Song }, jobService, acquireService] =
-    await Promise.all([
-      import("mongoose"),
-      import("../models/Job.js"),
-      import("../models/Song.js"),
-      import("../services/job.service.js"),
-      import("./acquireAudio.js"),
-    ]);
+  const [
+    { default: mongoose },
+    { default: Job },
+    { default: Song },
+    jobService,
+    acquireService,
+  ] = await Promise.all([
+    import("mongoose"),
+    import("../models/Job.js"),
+    import("../models/Song.js"),
+    import("../services/job.service.js"),
+    import("./acquireAudio.js"),
+  ]);
 
   const versionResult = await getYtDlpVersion(binary, spawn);
   if (versionResult.version) {
@@ -143,19 +153,22 @@ export async function startWorker(options = {}) {
     const key = String(job._id);
     const active = { job, child: null };
     activeJobs.set(key, active);
-    const heartbeatTimer = setInterval(async () => {
-      try {
-        const result = await jobService.heartbeat(
-          job._id,
-          workerId,
-          leaseMs,
-          Job,
-        );
-        if (result.matchedCount === 0) active.child?.kill();
-      } catch (error) {
-        logger.error(`Job ${key} heartbeat failed:`, error);
-      }
-    }, Math.max(1, Math.floor(leaseMs / 3)));
+    const heartbeatTimer = setInterval(
+      async () => {
+        try {
+          const result = await jobService.heartbeat(
+            job._id,
+            workerId,
+            leaseMs,
+            Job,
+          );
+          if (result.matchedCount === 0) active.child?.kill();
+        } catch (error) {
+          logger.error(`Job ${key} heartbeat failed:`, error);
+        }
+      },
+      Math.max(1, Math.floor(leaseMs / 3)),
+    );
 
     try {
       const result = await acquireService.acquireAudio(job, {
@@ -204,12 +217,7 @@ export async function startWorker(options = {}) {
   async function runLoop() {
     while (!stopping) {
       try {
-        const job = await jobService.claimNextJob(
-          workerId,
-          leaseMs,
-          Job,
-          Song,
-        );
+        const job = await jobService.claimNextJob(workerId, leaseMs, Job, Song);
         if (!job) {
           await sleep(2000);
           continue;
